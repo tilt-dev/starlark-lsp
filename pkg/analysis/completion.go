@@ -7,7 +7,7 @@ import (
 	"go.lsp.dev/protocol"
 	"go.uber.org/zap"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 
 	"github.com/tilt-dev/starlark-lsp/pkg/document"
 	"github.com/tilt-dev/starlark-lsp/pkg/query"
@@ -98,7 +98,7 @@ func (a *Analyzer) completeExpression(doc document.Document, nodes []*sitter.Nod
 		zap.Strings("nodes", func() []string {
 			types := make([]string, len(nodes))
 			for i, n := range nodes {
-				types[i] = n.Type()
+				types[i] = n.Type(query.LanguagePython)
 			}
 			return types
 		}()),
@@ -135,11 +135,11 @@ func (a *Analyzer) completeExpression(doc document.Document, nodes []*sitter.Nod
 }
 
 // Returns a list of available symbols for completion as follows:
-// - If in a function argument list, include keyword args for that function
-// - Add symbols in scope for the node at point, excluding symbols at the module
-//   level (document symbols), because the document already has those computed
-// - Add document symbols
-// - Add builtins
+//   - If in a function argument list, include keyword args for that function
+//   - Add symbols in scope for the node at point, excluding symbols at the module
+//     level (document symbols), because the document already has those computed
+//   - Add document symbols
+//   - Add builtins
 func (a *Analyzer) availableSymbols(doc document.Document, nodeAtPoint *sitter.Node, pt sitter.Point) []query.Symbol {
 	symbols := []query.Symbol{}
 	if nodeAtPoint != nil {
@@ -172,7 +172,7 @@ func (a *Analyzer) nodesAtPointForCompletion(doc document.Document, pt sitter.Po
 	if !ok {
 		return []*sitter.Node{}, false
 	}
-	a.logger.Debug("node at point", zap.String("node", node.Type()))
+	a.logger.Debug("node at point", zap.String("node", node.Type(query.LanguagePython)))
 	return a.nodesForCompletion(doc, node, pt)
 }
 
@@ -180,10 +180,16 @@ func (a *Analyzer) nodesAtPointForCompletion(doc document.Document, pt sitter.Po
 // complete starting from the top-most attribute expression.
 func (a *Analyzer) nodesForCompletion(doc document.Document, node *sitter.Node, pt sitter.Point) ([]*sitter.Node, bool) {
 	nodes := []*sitter.Node{}
-	switch node.Type() {
-	case query.NodeTypeString, query.NodeTypeComment:
+	// A string's contents and escape sequences can be separate nodes.
+	if query.HasAncestor(node, func(n *sitter.Node) bool {
+		return n.Type(query.LanguagePython) == query.NodeTypeString && query.PointCovered(pt, n)
+	}) {
+		return nodes, false
+	}
+
+	switch node.Type(query.LanguagePython) {
+	case query.NodeTypeComment:
 		if query.PointCovered(pt, node) {
-			// No completion inside a string or comment
 			return nodes, false
 		}
 	case query.NodeTypeModule, query.NodeTypeBlock:
@@ -192,7 +198,7 @@ func (a *Analyzer) nodesForCompletion(doc document.Document, node *sitter.Node, 
 		// to the first child node that appears after the point
 		if node.NamedChildCount() > 0 {
 			for node = node.NamedChild(0); node != nil && query.PointBefore(node.StartPoint(), pt); {
-				next := node.NextNamedSibling()
+				next := query.NextNamedSibling(node)
 				if next == nil {
 					break
 				}
@@ -219,7 +225,7 @@ func (a *Analyzer) nodesForCompletion(doc document.Document, node *sitter.Node, 
 	case query.NodeTypeAttribute, query.NodeTypeIdentifier:
 		// If inside an attribute expression, capture the larger expression for
 		// completion.
-		switch node.Parent().Type() {
+		switch node.Parent().Type(query.LanguagePython) {
 		case query.NodeTypeAttribute:
 			nodes, _ = a.nodesForCompletion(doc, node.Parent(), pt)
 		}
@@ -244,8 +250,8 @@ func (a *Analyzer) nodesForCompletion(doc document.Document, node *sitter.Node, 
 func (a *Analyzer) leafNodesForCompletion(doc document.Document, node *sitter.Node, pt sitter.Point) ([]*sitter.Node, bool) {
 	leafNodes := []*sitter.Node{}
 
-	if node.PrevNamedSibling() != nil {
-		leafNodes = append(leafNodes, query.LeafNodes(node.PrevNamedSibling())...)
+	if previous := query.PrevNamedSibling(node); previous != nil {
+		leafNodes = append(leafNodes, query.LeafNodes(previous)...)
 	}
 
 	leafNodes = append(leafNodes, query.LeafNodes(node)...)
@@ -254,7 +260,7 @@ func (a *Analyzer) leafNodesForCompletion(doc document.Document, node *sitter.No
 	trailingCount := 0
 	leafCount := len(leafNodes)
 	for i := 0; i < leafCount && i == trailingCount; i++ {
-		switch leafNodes[leafCount-1-i].Type() {
+		switch leafNodes[leafCount-1-i].Type(query.LanguagePython) {
 		case query.NodeTypeIdentifier, ".":
 			trailingCount++
 		}
@@ -302,7 +308,7 @@ func (a *Analyzer) findAttrObjectExpression(nodes []*sitter.Node, pt sitter.Poin
 			}
 			if n.StartPoint() == searchRange.StartPoint &&
 				n.EndPoint() == searchRange.EndPoint &&
-				n.Type() == "." {
+				n.Type(query.LanguagePython) == "." {
 				return 0
 			}
 			if query.PointBeforeOrEqual(n.StartPoint(), searchRange.StartPoint) &&
@@ -326,8 +332,8 @@ func (a *Analyzer) findAttrObjectExpression(nodes []*sitter.Node, pt sitter.Poin
 
 		if expr != nil {
 			a.logger.Debug("dot completion",
-				zap.String("dot", dot.String()),
-				zap.String("expr", expr.String()))
+				zap.String("dot", dot.SExpr(query.LanguagePython)),
+				zap.String("expr", expr.SExpr(query.LanguagePython)))
 			return expr
 		}
 	}
@@ -339,7 +345,7 @@ func (a *Analyzer) analyzeType(doc document.Document, node *sitter.Node) string 
 	if node == nil {
 		return ""
 	}
-	switch node.Type() {
+	switch node.Type(query.LanguagePython) {
 	case query.NodeTypeString:
 		return "String"
 	case query.NodeTypeDictionary:
@@ -359,8 +365,8 @@ func (a *Analyzer) analyzeType(doc document.Document, node *sitter.Node) string 
 			}
 		}
 	case query.NodeTypeCall:
-		fnName := doc.Content(node.ChildByFieldName("function"))
-		args := node.ChildByFieldName("arguments")
+		fnName := doc.Content(node.ChildByFieldName("function", query.LanguagePython))
+		args := node.ChildByFieldName("arguments", query.LanguagePython)
 		sig, found := a.signatureInformation(doc, node, callWithArguments{fnName: fnName, argsNode: args})
 		if found && sig.ReturnType != "" {
 			switch strings.ToLower(sig.ReturnType) {
@@ -411,9 +417,9 @@ func (a *Analyzer) FindDefinition(doc document.Document, node *sitter.Node, name
 }
 
 func keywordArgContext(doc document.Document, node *sitter.Node, pt sitter.Point) callWithArguments {
-	if node.Type() == "=" ||
+	if node.Type(query.LanguagePython) == "=" ||
 		query.HasAncestor(node, func(anc *sitter.Node) bool {
-			return anc.Type() == query.NodeTypeKeywordArgument
+			return anc.Type(query.LanguagePython) == query.NodeTypeKeywordArgument
 		}) {
 		return callWithArguments{}
 	}

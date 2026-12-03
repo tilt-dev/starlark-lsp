@@ -4,32 +4,26 @@ import (
 	"fmt"
 	"strings"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 )
 
-func MustQuery(pattern []byte, lang *sitter.Language) *sitter.Query {
+func MustQuery(pattern string, lang *sitter.Language) *sitter.Query {
 	q, err := sitter.NewQuery(pattern, lang)
 	if err != nil {
-		panic(fmt.Errorf("invalid query pattern\n-----%s\n-----\n", strings.TrimSpace(string(pattern))))
+		panic(fmt.Errorf("invalid query pattern %q: %w", strings.TrimSpace(pattern), err))
 	}
 	return q
 }
 
-type MatchFunc func(q *sitter.Query, match *sitter.QueryMatch) bool
+type MatchFunc func(match sitter.QueryMatch) bool
 
 // Query executes a Tree-sitter S-expression query against a subtree and invokes
 // matchFn on each result.
-func Query(node *sitter.Node, pattern string, matchFn MatchFunc) {
-	q := MustQuery([]byte(pattern), LanguagePython)
-	qc := sitter.NewQueryCursor()
-	defer qc.Close()
-
-	qc.Exec(q, node)
+func Query(node *sitter.Node, source []byte, pattern string, matchFn MatchFunc) {
+	q := MustQuery(pattern, LanguagePython)
+	qc := q.Exec(node, LanguagePython, source)
 	for m, hasMatch := qc.NextMatch(); hasMatch; m, hasMatch = qc.NextMatch() {
-		if m == nil {
-			panic("tree-sitter returned nil match")
-		}
-		if !matchFn(q, m) {
+		if !matchFn(m) {
 			return
 		}
 	}

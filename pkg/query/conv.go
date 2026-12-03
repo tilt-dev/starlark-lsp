@@ -5,40 +5,16 @@ import (
 	"strconv"
 	"strings"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 	"go.lsp.dev/protocol"
 )
 
-// Unquote a Tree sitter string node into its string contents.
-//
-// Also accepts a parent module, block or expression statement containing a
-// string node for convenience. If a non-string node is passed, Unquote will
-// panic().
-//
-// Tree sitter parses a string literal into 2 or more child nodes
-// representing the beginning/ending delimiters, and any number of escape
-// sequences inside. Thus, the string
-//
-//    """hello\nTilted\nWorld"""
-//
-// gets parsed into a tree like:
-//
-//   module [0, 0] - [1, 0]
-//     expression_statement [0, 0] - [0, 26]
-//       string [0, 0] - [0, 26]
-//         " [0, 0] - [0, 3]
-//         escape_sequence [0, 8] - [0, 10]
-//         escape_sequence [0, 16] - [0, 18]
-//         " [0, 23] - [0, 26]
-//
-// Notably, there are no nodes to represent the contents in between the string
-// delimiters and any escape sequences, so we have to extract those manually
-// based on the start/end byte boundaries of the adjacent delimiter or escape
-// sequence nodes.
+// Unquote returns the decoded contents of a string node. It also accepts
+// a module, block, or expression statement containing a string as its first child.
 func Unquote(input []byte, n *sitter.Node) string {
 done:
 	for {
-		switch n.Type() {
+		switch n.Type(LanguagePython) {
 		case NodeTypeModule,
 			NodeTypeBlock,
 			NodeTypeExpressionStatement:
@@ -46,42 +22,44 @@ done:
 		case NodeTypeString:
 			break done
 		default:
-			panic(fmt.Errorf("[Unquote:bug:unexpected node: %s: %s]", n.Type(), n.Content(input)))
+			panic(fmt.Errorf("[Unquote:bug:unexpected node: %s: %s]", n.Type(LanguagePython), n.Text(input)))
 		}
 	}
 
 	startDelim := n.Child(0)
-	endDelim := n.Child(int(n.ChildCount() - 1))
-	byteoffset := startDelim.EndByte()
-	bytes := []byte{}
+	endDelim := n.Child(n.ChildCount() - 1)
+	offset := startDelim.EndByte()
+	end := endDelim.StartByte()
 
-	for i := 1; i < int(n.ChildCount()-1); i++ {
-		escape := n.Child(i)
-		if byteoffset < escape.StartByte() {
-			bytes = append(bytes, input[byteoffset:escape.StartByte()]...)
+	var decoded []byte
+	for i := 1; i < n.ChildCount()-1; i++ {
+		content := n.Child(i)
+		if content.Type(LanguagePython) != "string_content" {
+			continue
 		}
-		escseq := string(escape.Content(input))
-		if escseq == "\\\n" {
-			// ignore backslash-newline line continuation at the end of a line
-			// per Starlark spec
-			escseq = ""
-		} else {
-			// use Go Unquote to expand the escape sequence
-			escseq, _ = strconv.Unquote(`"` + escseq + `"`)
+		for j := 0; j < content.NamedChildCount(); j++ {
+			escape := content.NamedChild(j)
+			if escape.Type(LanguagePython) != "escape_sequence" {
+				continue
+			}
+			decoded = append(decoded, input[offset:escape.StartByte()]...)
+			sequence := escape.Text(input)
+			// Ignore backslash-newline continuations, as required by Starlark.
+			if sequence != "\\\n" {
+				value, _ := strconv.Unquote(`"` + sequence + `"`)
+				decoded = append(decoded, value...)
+			}
+			offset = escape.EndByte()
 		}
-		bytes = append(bytes, []byte(escseq)...)
-		byteoffset = escape.EndByte()
 	}
-
-	if byteoffset < endDelim.StartByte() {
-		bytes = append(bytes, input[byteoffset:endDelim.StartByte()]...)
+	if offset < end {
+		decoded = append(decoded, input[offset:end]...)
 	}
-
-	return string(bytes)
+	return string(decoded)
 }
 
 func nodeTypeToSymbolKind(n *sitter.Node) protocol.SymbolKind {
-	switch n.Type() {
+	switch n.Type(LanguagePython) {
 	case "true":
 		return protocol.SymbolKindBoolean
 	case "false":
@@ -106,8 +84,8 @@ func nodeTypeToSymbolKind(n *sitter.Node) protocol.SymbolKind {
 
 func pythonTypeToSymbolKind(doc DocumentContent, n *sitter.Node) protocol.SymbolKind {
 	// if the type has a subscript like 'List[str]', use 'List' as the type
-	if n.ChildCount() > 0 && n.Child(0).Type() == "subscript" {
-		n = n.Child(0).ChildByFieldName("value")
+	if n.ChildCount() > 0 && n.Child(0).Type(LanguagePython) == "subscript" {
+		n = n.Child(0).ChildByFieldName("value", LanguagePython)
 	}
 	t := strings.ToLower(doc.Content(n))
 	switch t {

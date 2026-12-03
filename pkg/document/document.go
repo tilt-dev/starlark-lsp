@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
@@ -95,7 +95,7 @@ func (d *document) Input() []byte {
 }
 
 func (d *document) Content(n *sitter.Node) string {
-	return n.Content(d.input)
+	return n.Text(d.input)
 }
 
 func (d *document) ContentRange(r sitter.Range) string {
@@ -127,7 +127,7 @@ func (d *document) URI() uri.URI {
 }
 
 func (d *document) Close() {
-	d.tree.Close()
+	d.tree.Release()
 }
 
 // Copy creates a shallow copy of the Document.
@@ -233,7 +233,7 @@ func (d *document) parseLoadStatements() {
 		parent := n.Parent()
 	parentloop:
 		for parent != nil {
-			switch parent.Type() {
+			switch parent.Type(query.LanguagePython) {
 			case query.NodeTypeBlock, query.NodeTypeExpressionStatement:
 				parent = parent.Parent()
 			default:
@@ -249,7 +249,7 @@ func (d *document) parseLoadStatements() {
 			d.diagnostics = append(d.diagnostics, protocol.Diagnostic{
 				Range:    query.NodeRange(n),
 				Severity: protocol.DiagnosticSeverityError,
-				Message:  fmt.Sprintf("load statement not allowed in %s", withArticle(strings.ReplaceAll(parent.Type(), "_", " "))),
+				Message:  fmt.Sprintf("load statement not allowed in %s", withArticle(strings.ReplaceAll(parent.Type(query.LanguagePython), "_", " "))),
 			})
 		}
 	}
@@ -258,12 +258,12 @@ func (d *document) parseLoadStatements() {
 func loadStatement(input []byte, n *sitter.Node) (LoadStatement, []protocol.Diagnostic) {
 	load := LoadStatement{Range: query.NodeRange(n)}
 	diagnostics := []protocol.Diagnostic{}
-	argsNode := n.ChildByFieldName("arguments")
+	argsNode := n.ChildByFieldName("arguments", query.LanguagePython)
 	notAString := func(nn *sitter.Node) protocol.Diagnostic {
 		return protocol.Diagnostic{
 			Range:    query.NodeRange(nn),
 			Severity: protocol.DiagnosticSeverityError,
-			Message:  fmt.Sprintf("load parameter must be a string literal, found '%s'", nn.Content(input)),
+			Message:  fmt.Sprintf("load parameter must be a string literal, found '%s'", nn.Text(input)),
 		}
 	}
 	args := make([]*sitter.Node, argsNode.NamedChildCount())
@@ -273,7 +273,7 @@ func loadStatement(input []byte, n *sitter.Node) (LoadStatement, []protocol.Diag
 
 	if len(args) > 0 {
 		fileArg := args[0]
-		if fileArg.Type() == query.NodeTypeString {
+		if fileArg.Type(query.LanguagePython) == query.NodeTypeString {
 			load.File = query.Unquote(input, fileArg)
 		} else {
 			diagnostics = append(diagnostics, notAString(fileArg))
@@ -282,7 +282,7 @@ func loadStatement(input []byte, n *sitter.Node) (LoadStatement, []protocol.Diag
 
 	if len(args) > 1 {
 		for _, va := range args[1:] {
-			switch va.Type() {
+			switch va.Type(query.LanguagePython) {
 			case query.NodeTypeString:
 				s := query.Unquote(input, va)
 				load.Symbols = append(load.Symbols, LoadSymbol{
@@ -291,9 +291,9 @@ func loadStatement(input []byte, n *sitter.Node) (LoadStatement, []protocol.Diag
 					Range: query.NodeRange(va),
 				})
 			case query.NodeTypeKeywordArgument:
-				alias := va.ChildByFieldName("name").Content(input)
-				nameNode := va.ChildByFieldName("value")
-				if nameNode.Type() == query.NodeTypeString {
+				alias := va.ChildByFieldName("name", query.LanguagePython).Text(input)
+				nameNode := va.ChildByFieldName("value", query.LanguagePython)
+				if nameNode.Type(query.LanguagePython) == query.NodeTypeString {
 					load.Symbols = append(load.Symbols, LoadSymbol{
 						Alias: alias,
 						Name:  query.Unquote(input, nameNode),

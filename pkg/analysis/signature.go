@@ -3,7 +3,7 @@ package analysis
 import (
 	"strings"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 	"go.lsp.dev/protocol"
 
 	"github.com/tilt-dev/starlark-lsp/pkg/document"
@@ -114,18 +114,19 @@ type callWithArguments struct {
 // `call`.
 //
 // Currently, this supports two cases:
-// 	(1) Current node is inside of a `call`
-// 	(2) Current node is inside of an ERROR block where first child is an
-// 		`identifier`
+//
+//	(1) Current node is inside of a `call`
+//	(2) Current node is inside of an ERROR block where first child is an
+//		`identifier`
 func possibleCallInfo(doc document.Document, node *sitter.Node, pt sitter.Point) (args callWithArguments) {
 	for n := node; n != nil; n = n.Parent() {
-		if n.Type() == query.NodeTypeCall {
-			argsList := n.ChildByFieldName("arguments")
+		if n.Type(query.LanguagePython) == query.NodeTypeCall {
+			argsList := n.ChildByFieldName("arguments", query.LanguagePython)
 			args = possibleActiveParam(doc, argsList.Child(0), pt)
-			args.fnName = doc.Content(n.ChildByFieldName("function"))
+			args.fnName = doc.Content(n.ChildByFieldName("function", query.LanguagePython))
 			args.argsNode = argsList
 			return args
-		} else if n.Type() == query.NodeTypeArgList {
+		} else if n.Type(query.LanguagePython) == query.NodeTypeArgList {
 			continue
 		} else if n.HasError() {
 			// look for `foo(` and assume it's a function call - this could
@@ -134,8 +135,8 @@ func possibleCallInfo(doc document.Document, node *sitter.Node, pt sitter.Point)
 			possibleCall := n.NamedChild(0)
 			if possibleCall != nil {
 				possibleParen := possibleCall.NextSibling()
-				if possibleParen != nil && possibleParen.Type() == "(" {
-					switch possibleCall.Type() {
+				if possibleParen != nil && possibleParen.Type(query.LanguagePython) == "(" {
+					switch possibleCall.Type(query.LanguagePython) {
 					case query.NodeTypeIdentifier, query.NodeTypeAttribute:
 						args = possibleActiveParam(doc, possibleParen.NextSibling(), pt)
 						args.argsNode = possibleParen
@@ -158,7 +159,7 @@ func possibleActiveParam(doc document.Document, node *sitter.Node, pt sitter.Poi
 			break
 		}
 
-		switch n.Type() {
+		switch n.Type(query.LanguagePython) {
 		case ",":
 			args.total++
 			if len(args.keywords) == 0 {
@@ -171,13 +172,13 @@ func possibleActiveParam(doc document.Document, node *sitter.Node, pt sitter.Poi
 			}
 			fallthrough
 		case "=":
-			if n.PrevSibling().Type() == query.NodeTypeIdentifier {
+			if n.PrevSibling().Type(query.LanguagePython) == query.NodeTypeIdentifier {
 				name := doc.Content(n.PrevSibling())
 				args.keywords[name] = true
 				args.currentKeyword = name
 			}
 		case query.NodeTypeKeywordArgument:
-			name := doc.Content(n.ChildByFieldName("name"))
+			name := doc.Content(n.ChildByFieldName("name", query.LanguagePython))
 			args.keywords[name] = true
 			args.currentKeyword = name
 		}

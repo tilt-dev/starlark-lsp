@@ -1,7 +1,7 @@
 package query
 
 import (
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 	"go.lsp.dev/uri"
 )
 

@@ -3,14 +3,14 @@ package query
 import (
 	"strings"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 )
 
 const methodsAndFields = `
 (class_definition
   name: (identifier) @name
   body: (block ([
-    (expression_statement (assignment)) @field
+    [(assignment) (expression_statement (assignment))] @field
     (function_definition) @method
     (_)
   ])*)
@@ -35,10 +35,10 @@ func (t Type) FindMethod(name string) (Signature, bool) {
 
 func Types(doc DocumentContent, node *sitter.Node) []Type {
 	types := []Type{}
-	Query(node, methodsAndFields, func(q *sitter.Query, match *sitter.QueryMatch) bool {
+	Query(node, doc.Input(), methodsAndFields, func(match sitter.QueryMatch) bool {
 		curr := Type{}
 		for _, c := range match.Captures {
-			switch q.CaptureNameForId(c.Index) {
+			switch c.Name {
 			case "name":
 				curr.Name = doc.Content(c.Node)
 			case "field":

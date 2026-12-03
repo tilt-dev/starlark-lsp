@@ -1,5 +1,5 @@
 package query
 
-import "github.com/smacker/go-tree-sitter/python"
+import "github.com/odvcencio/gotreesitter/grammars/python"
 
-var LanguagePython = python.GetLanguage()
+var LanguagePython = python.Language()

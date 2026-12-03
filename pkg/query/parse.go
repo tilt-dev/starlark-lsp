@@ -3,17 +3,24 @@ package query
 import (
 	"context"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 )
 
 func Parse(ctx context.Context, input []byte) (*sitter.Tree, error) {
-	parser := sitter.NewParser()
-	parser.SetLanguage(LanguagePython)
-
-	tree, err := parser.ParseCtx(ctx, nil, input)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	return tree, nil
+	parser := sitter.NewParser(LanguagePython)
+	parser.SetProgressCallback(func(sitter.ParseState) bool {
+		return ctx.Err() != nil
+	})
+	tree, err := parser.ParseStrict(input)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		if tree != nil {
+			tree.Release()
+		}
+		return nil, ctxErr
+	}
+	return tree, err
 }

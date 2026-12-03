@@ -3,7 +3,7 @@ package query_test
 import (
 	"testing"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/tilt-dev/starlark-lsp/pkg/query"

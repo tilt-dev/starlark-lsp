@@ -6,8 +6,7 @@ import (
 	"testing"
 	"time"
 
-	sitter "github.com/smacker/go-tree-sitter"
-	"github.com/smacker/go-tree-sitter/python"
+	sitter "github.com/odvcencio/gotreesitter"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -47,9 +46,9 @@ func TestFunctionParameters(t *testing.T) {
 			qc := f.exec()
 
 			if len(tt.params) == 0 {
-				m, ok := qc.NextMatch()
+				_, ok := qc.NextMatch()
 				require.False(t, ok, "Unexpected match found")
-				require.Nil(t, m, "Match object is non-nil")
+
 				// nothing more to assert
 				return
 			}
@@ -57,7 +56,7 @@ func TestFunctionParameters(t *testing.T) {
 			for _, param := range tt.params {
 				m, ok := qc.NextMatch()
 				require.True(t, ok, "No match found for param %q", param.name)
-				require.NotNil(t, m, "Match object is nil for param %q", param.name)
+
 				f.assertCapture("name", param.name, m.Captures)
 				if param.value != "" {
 					f.assertCapture("value", param.value, m.Captures)
@@ -110,7 +109,7 @@ func TestLeafNodes(t *testing.T) {
 			types := make([]string, len(nodes))
 			for i, n := range nodes {
 				names[i] = q.nodeContents(n)
-				types[i] = n.Type()
+				types[i] = n.Type(query.LanguagePython)
 			}
 			assert.ElementsMatch(t, tt.nodes, names)
 			assert.ElementsMatch(t, tt.types, types)
@@ -129,18 +128,18 @@ quux()
 	nodes := query.LoadStatements(q.input, q.tree)
 	assert.Equal(t, 2, len(nodes))
 
-	fnNode := nodes[0].ChildByFieldName("function")
+	fnNode := nodes[0].ChildByFieldName("function", query.LanguagePython)
 	assert.Equal(t, "load", q.nodeContents(fnNode))
-	argsNode := nodes[0].ChildByFieldName("arguments")
+	argsNode := nodes[0].ChildByFieldName("arguments", query.LanguagePython)
 	args := make([]string, argsNode.NamedChildCount())
 	for i := 0; i < len(args); i++ {
 		args[i] = q.nodeContents(argsNode.NamedChild(i))
 	}
 	assert.ElementsMatch(t, []string{`"file1.star"`, `"foo"`, `"bar"`}, args)
 
-	fnNode = nodes[1].ChildByFieldName("function")
+	fnNode = nodes[1].ChildByFieldName("function", query.LanguagePython)
 	assert.Equal(t, "load", q.nodeContents(fnNode))
-	argsNode = nodes[1].ChildByFieldName("arguments")
+	argsNode = nodes[1].ChildByFieldName("arguments", query.LanguagePython)
 	args = make([]string, argsNode.NamedChildCount())
 	for i := 0; i < len(args); i++ {
 		args[i] = q.nodeContents(argsNode.NamedChild(i))
@@ -159,13 +158,10 @@ type queryFixture struct {
 func newQueryFixture(t testing.TB, queryPattern string, src string) *queryFixture {
 	t.Helper()
 
-	lang := python.GetLanguage()
-
 	var q *sitter.Query
 	var err error
 	if len(queryPattern) > 0 {
-		q, err = sitter.NewQuery([]byte(queryPattern), lang)
-		t.Cleanup(q.Close)
+		q, err = sitter.NewQuery(queryPattern, query.LanguagePython)
 		require.NoError(t, err, "Error creating query %q", string(queryPattern))
 	}
 
@@ -187,10 +183,7 @@ func newQueryFixture(t testing.TB, queryPattern string, src string) *queryFixtur
 
 func (f *queryFixture) exec() *sitter.QueryCursor {
 	f.t.Helper()
-	qc := sitter.NewQueryCursor()
-	f.t.Cleanup(qc.Close)
-	qc.Exec(f.q, f.root)
-	return qc
+	return f.q.Exec(f.root, query.LanguagePython, f.input)
 }
 
 func (f *queryFixture) assertCapture(name string, value string, captures []sitter.QueryCapture) bool {
@@ -198,7 +191,7 @@ func (f *queryFixture) assertCapture(name string, value string, captures []sitte
 
 	captureValues := make(map[string]string, len(captures))
 	for _, c := range captures {
-		captureName := f.q.CaptureNameForId(c.Index)
+		captureName := c.Name
 		captureValue := f.nodeContents(c.Node)
 		captureValues[captureName] = captureValue
 	}
@@ -216,8 +209,8 @@ func (f *queryFixture) assertNoCapture(name string, captures []sitter.QueryCaptu
 
 	captureValues := make(map[string]string, len(captures))
 	for _, c := range captures {
-		captureName := f.q.CaptureNameForId(c.Index)
-		captureValue := c.Node.Content(f.input)
+		captureName := c.Name
+		captureValue := c.Node.Text(f.input)
 		captureValues[captureName] = captureValue
 	}
 
@@ -230,11 +223,9 @@ func (f *queryFixture) assertNoCapture(name string, captures []sitter.QueryCaptu
 }
 
 func (f *queryFixture) nodeContents(n *sitter.Node) string {
-	return n.Content(f.input)
+	return n.Text(f.input)
 }
 
 func (f *queryFixture) document() query.DocumentContent {
-	doc := document.NewDocument("", f.input, f.tree)
-	f.t.Cleanup(doc.Close)
-	return doc
+	return document.NewDocument("", f.input, f.tree)
 }
