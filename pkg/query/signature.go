@@ -8,7 +8,7 @@ import (
 
 	"go.lsp.dev/protocol"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 
 	"github.com/tilt-dev/starlark-lsp/pkg/docstring"
 )
@@ -25,8 +25,8 @@ func Functions(doc DocumentContent, node *sitter.Node) map[string]Signature {
 	//		which makes it easy to get the data without using a query to help
 	//		massage/standardize it (for example, we do this for params since
 	//		there are multiple type of param values)
-	for n := node.NamedChild(0); n != nil; n = n.NextNamedSibling() {
-		if n.Type() != NodeTypeFunctionDef {
+	for n := node.NamedChild(0); n != nil; n = NextNamedSibling(n) {
+		if n.Type(LanguagePython) != NodeTypeFunctionDef {
 			continue
 		}
 		sig := ExtractSignature(doc, n)
@@ -38,11 +38,11 @@ func Functions(doc DocumentContent, node *sitter.Node) map[string]Signature {
 
 // Function finds a function definition for the given function name that is a direct child of the provided sitter.Node.
 func Function(doc DocumentContent, node *sitter.Node, fnName string) (Signature, bool) {
-	for n := node.NamedChild(0); n != nil; n = n.NextNamedSibling() {
-		if n.Type() != NodeTypeFunctionDef {
+	for n := node.NamedChild(0); n != nil; n = NextNamedSibling(n) {
+		if n.Type(LanguagePython) != NodeTypeFunctionDef {
 			continue
 		}
-		curFuncName := doc.Content(n.ChildByFieldName(FieldName))
+		curFuncName := doc.Content(n.ChildByFieldName(FieldName, LanguagePython))
 		if curFuncName == fnName {
 			return ExtractSignature(doc, n), true
 		}
@@ -124,18 +124,18 @@ func (s Signature) Symbol() Symbol {
 }
 
 func ExtractSignature(doc DocumentContent, n *sitter.Node) Signature {
-	if n.Type() != NodeTypeFunctionDef {
-		panic(fmt.Errorf("invalid node type: %s", n.Type()))
+	if n.Type(LanguagePython) != NodeTypeFunctionDef {
+		panic(fmt.Errorf("invalid node type: %s", n.Type(LanguagePython)))
 	}
 
-	fnName := doc.Content(n.ChildByFieldName(FieldName))
-	fnDocs := extractDocstring(doc, n.ChildByFieldName(FieldBody))
+	fnName := doc.Content(n.ChildByFieldName(FieldName, LanguagePython))
+	fnDocs := extractDocstring(doc, n.ChildByFieldName(FieldBody, LanguagePython))
 
 	// params might be empty but a node for `()` will still exist
-	params := extractParameters(doc, fnDocs, n.ChildByFieldName(FieldParameters))
+	params := extractParameters(doc, fnDocs, n.ChildByFieldName(FieldParameters, LanguagePython))
 	// unlike name + params, returnType is optional
 	var returnType string
-	if rtNode := n.ChildByFieldName(FieldReturnType); rtNode != nil {
+	if rtNode := n.ChildByFieldName(FieldReturnType, LanguagePython); rtNode != nil {
 		returnType = doc.Content(rtNode)
 	}
 
@@ -150,14 +150,12 @@ func ExtractSignature(doc DocumentContent, n *sitter.Node) Signature {
 }
 
 func extractDocstring(doc DocumentContent, n *sitter.Node) docstring.Parsed {
-	if n.Type() != NodeTypeBlock {
-		panic(fmt.Errorf("invalid node type: %s", n.Type()))
+	if n.Type(LanguagePython) != NodeTypeBlock {
+		panic(fmt.Errorf("invalid node type: %s", n.Type(LanguagePython)))
 	}
 
-	if exprNode := n.NamedChild(0); exprNode != nil && exprNode.Type() == NodeTypeExpressionStatement {
-		if docStringNode := exprNode.NamedChild(0); docStringNode != nil && docStringNode.Type() == NodeTypeString {
-			return docstring.Parse(Unquote(doc.Input(), docStringNode))
-		}
+	if docStringNode := expressionValue(n.NamedChild(0)); docStringNode != nil && docStringNode.Type(LanguagePython) == NodeTypeString {
+		return docstring.Parse(Unquote(doc.Input(), docStringNode))
 	}
 
 	// we don't return any sort of bool about success because even if there's

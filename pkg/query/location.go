@@ -1,7 +1,7 @@
 package query
 
 import (
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
@@ -169,6 +169,26 @@ func FindChildNode(node *sitter.Node, compare func(*sitter.Node) int) *sitter.No
 			return FindChildNode(child, compare)
 		} else if cmp > 0 {
 			break
+		}
+	}
+	return nil
+}
+
+// NextNamedSibling returns the nearest named sibling after node.
+func NextNamedSibling(node *sitter.Node) *sitter.Node {
+	for sibling := node.NextSibling(); sibling != nil; sibling = sibling.NextSibling() {
+		if sibling.IsNamed() {
+			return sibling
+		}
+	}
+	return nil
+}
+
+// PrevNamedSibling returns the nearest named sibling before node.
+func PrevNamedSibling(node *sitter.Node) *sitter.Node {
+	for sibling := node.PrevSibling(); sibling != nil; sibling = sibling.PrevSibling() {
+		if sibling.IsNamed() {
+			return sibling
 		}
 	}
 	return nil

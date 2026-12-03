@@ -1,5 +1,7 @@
 package query
 
+import sitter "github.com/odvcencio/gotreesitter"
+
 const (
 	NodeTypeModule              = "module"
 	NodeTypeCall                = "call"
@@ -25,3 +27,11 @@ const (
 	FieldReturnType = "return_type"
 	FieldBody       = "body"
 )
+
+// expressionValue handles trees with or without an expression_statement wrapper.
+func expressionValue(node *sitter.Node) *sitter.Node {
+	if node != nil && node.Type(LanguagePython) == NodeTypeExpressionStatement {
+		return node.NamedChild(0)
+	}
+	return node
+}

@@ -7,7 +7,7 @@ import (
 
 	"go.lsp.dev/protocol"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 
 	"github.com/tilt-dev/starlark-lsp/pkg/docstring"
 )
@@ -16,8 +16,8 @@ import (
 // supports a mixture of positional parameters, default value parameters,
 // typed parameters*, and typed default value parameters*.
 //
-// * These are not valid Starlark, but we support them to enable using Python
-//   type-stub files for improved editor experience.
+//   - These are not valid Starlark, but we support them to enable using Python
+//     type-stub files for improved editor experience.
 const FunctionParameters = `
 (parameters ([
     (identifier) @name
@@ -76,7 +76,7 @@ func (p Parameter) Symbol() Symbol {
 
 func extractParameters(doc DocumentContent, fnDocs docstring.Parsed,
 	node *sitter.Node) []Parameter {
-	if node.Type() != NodeTypeParameters {
+	if node.Type(LanguagePython) != NodeTypeParameters {
 		// A query is used here because there's several different node types
 		// for parameter values, and the query handles normalization gracefully
 		// for us.
@@ -88,18 +88,18 @@ func extractParameters(doc DocumentContent, fnDocs docstring.Parsed,
 		// `parameters` node is passed in here.
 		//
 		// See https://github.com/tree-sitter/tree-sitter/issues/1212
-		panic(fmt.Errorf("invalid node type: %v", node.Type()))
+		panic(fmt.Errorf("invalid node type: %v", node.Type(LanguagePython)))
 	}
 
 	var params []Parameter
-	Query(node, FunctionParameters, func(q *sitter.Query, match *sitter.QueryMatch) bool {
+	Query(node, doc.Input(), FunctionParameters, func(match sitter.QueryMatch) bool {
 		param := Parameter{
 			DocURI: doc.URI(),
 		}
 
 		for _, c := range match.Captures {
 			content := doc.Content(c.Node)
-			switch q.CaptureNameForId(c.Index) {
+			switch c.Name {
 			case "name":
 				param.Name = content
 			case "type":

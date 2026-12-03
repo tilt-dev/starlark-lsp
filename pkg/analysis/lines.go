@@ -3,7 +3,7 @@ package analysis
 import (
 	"sort"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 	"go.lsp.dev/protocol"
 )
 
@@ -20,8 +20,8 @@ import (
 //
 // Currently, this doesn't handle UTF-16 properly, which is used in the LSP
 // spec. See:
-// 	* https://github.com/microsoft/language-server-protocol/issues/376
-//	* https://github.com/rust-analyzer/rust-analyzer/blob/9b1978a3ed405c2a5ec34703914ec1878b599e14/crates/ide_db/src/line_index.rs
+//   - https://github.com/microsoft/language-server-protocol/issues/376
+//   - https://github.com/rust-analyzer/rust-analyzer/blob/9b1978a3ed405c2a5ec34703914ec1878b599e14/crates/ide_db/src/line_index.rs
 type LineOffsets struct {
 	// offsets for the first byte at each line (by index)
 	offsets   []uint32

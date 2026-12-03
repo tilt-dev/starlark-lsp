@@ -5,18 +5,18 @@ import (
 
 	"go.lsp.dev/protocol"
 
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 )
 
 // Get all symbols defined at the same level as the given node.
 // If before != nil, only include symbols that appear before that node.
 func SiblingSymbols(doc DocumentContent, node, before *sitter.Node) []Symbol {
 	var symbols []Symbol
-	for n := node; n != nil && NodeBefore(n, before); n = n.NextNamedSibling() {
+	for n := node; n != nil && NodeBefore(n, before); n = NextNamedSibling(n) {
 		var symbol Symbol
 
-		switch n.Type() {
-		case NodeTypeExpressionStatement:
+		switch n.Type(LanguagePython) {
+		case NodeTypeExpressionStatement, NodeTypeAssignment:
 			symbol = ExtractVariableAssignment(doc, n)
 		case NodeTypeFunctionDef:
 			sig := ExtractSignature(doc, n)
@@ -31,22 +31,24 @@ func SiblingSymbols(doc DocumentContent, node, before *sitter.Node) []Symbol {
 }
 
 func ExtractVariableAssignment(doc DocumentContent, n *sitter.Node) Symbol {
-	if n.Type() != NodeTypeExpressionStatement {
-		panic(fmt.Errorf("invalid node type: %s", n.Type()))
+	kindName := n.Type(LanguagePython)
+	if kindName != NodeTypeExpressionStatement && kindName != NodeTypeAssignment {
+		panic(fmt.Errorf("invalid node type: %s", kindName))
 	}
 
-	symbol := Struct(doc, n)
+	assignment := expressionValue(n)
+	if assignment == nil || assignment.Type(LanguagePython) != NodeTypeAssignment {
+		return Symbol{}
+	}
+
+	symbol := Struct(doc, assignment)
 	if symbol.Name != "" {
 		return symbol
 	}
 
-	assignment := n.NamedChild(0)
-	if assignment == nil || assignment.Type() != "assignment" {
-		return symbol
-	}
-	symbol.Name = doc.Content(assignment.ChildByFieldName("left"))
-	val := assignment.ChildByFieldName("right")
-	t := assignment.ChildByFieldName("type")
+	symbol.Name = doc.Content(assignment.ChildByFieldName("left", LanguagePython))
+	val := assignment.ChildByFieldName("right", LanguagePython)
+	t := assignment.ChildByFieldName("type", LanguagePython)
 	var kind protocol.SymbolKind
 	if t != nil {
 		kind = pythonTypeToSymbolKind(doc, t)
@@ -63,10 +65,8 @@ func ExtractVariableAssignment(doc DocumentContent, n *sitter.Node) Symbol {
 	}
 
 	// Look for possible docstring for the assigned variable
-	if n.NextNamedSibling() != nil && n.NextNamedSibling().Type() == NodeTypeExpressionStatement {
-		if ch := n.NextNamedSibling().NamedChild(0); ch != nil && ch.Type() == NodeTypeString {
-			symbol.Detail = Unquote(doc.Input(), ch)
-		}
+	if next := expressionValue(NextNamedSibling(n)); next != nil && next.Type(LanguagePython) == NodeTypeString {
+		symbol.Detail = Unquote(doc.Input(), next)
 	}
 	return symbol
 }
@@ -75,7 +75,7 @@ func ExtractVariableAssignment(doc DocumentContent, n *sitter.Node) Symbol {
 // definitions in the ancestry of the node.
 func IsModuleScope(doc DocumentContent, node *sitter.Node) bool {
 	for n := node.Parent(); n != nil; n = n.Parent() {
-		if n.Type() == NodeTypeFunctionDef {
+		if n.Type(LanguagePython) == NodeTypeFunctionDef {
 			return false
 		}
 	}
@@ -102,7 +102,7 @@ func SymbolsInScope(doc DocumentContent, node *sitter.Node) []Symbol {
 		// A function definition creates an enclosing scope, where all symbols
 		// in the parent scope are visible. After that point, don't specify a
 		// before node.
-		if n.Type() == NodeTypeFunctionDef {
+		if n.Type(LanguagePython) == NodeTypeFunctionDef {
 			before = nil
 			appendParameters(n)
 		}
@@ -110,7 +110,7 @@ func SymbolsInScope(doc DocumentContent, node *sitter.Node) []Symbol {
 		symbols = append(symbols, SiblingSymbols(doc, n.Parent().NamedChild(0), before)...)
 	}
 	// Append parameters of parent function that's in module scope
-	if n.Type() == NodeTypeFunctionDef {
+	if n.Type(LanguagePython) == NodeTypeFunctionDef {
 		appendParameters(n)
 	}
 	return symbols

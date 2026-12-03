@@ -1,12 +1,11 @@
 package query
 
 import (
-	sitter "github.com/smacker/go-tree-sitter"
+	sitter "github.com/odvcencio/gotreesitter"
 )
 
 // Extract all identifiers from the subtree. Include an extra empty identifier
 // "" if there is an error node with a trailing period.
-//
 const Identifiers = `
 [(module) @module
  (identifier) @id
@@ -20,7 +19,7 @@ func ExtractIdentifiers(doc DocumentContent, nodes []*sitter.Node, limit *sitter
 	identifiers := []string{}
 
 	for i, node := range nodes {
-		switch node.Type() {
+		switch node.Type(LanguagePython) {
 		case ".":
 			// if we haven't seen any identifiers before this '.', then append
 			// a "" to indicate an attribute expression attached to some
@@ -38,9 +37,9 @@ func ExtractIdentifiers(doc DocumentContent, nodes []*sitter.Node, limit *sitter
 
 		default:
 			// extract identifiers from the subtree using the query
-			Query(node, Identifiers, func(q *sitter.Query, match *sitter.QueryMatch) bool {
+			Query(node, doc.Input(), Identifiers, func(match sitter.QueryMatch) bool {
 				for _, c := range match.Captures {
-					switch q.CaptureNameForId(c.Index) {
+					switch c.Name {
 					case "id":
 						if limit != nil && PointAfter(c.Node.StartPoint(), *limit) {
 							identifiers = append(identifiers, "")

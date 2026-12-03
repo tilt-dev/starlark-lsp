@@ -41,6 +41,24 @@ func TestReadWithLoad(t *testing.T) {
 	}
 }
 
+func TestReadWithLoadAliasAndEscapedPath(t *testing.T) {
+	f := newFixture(t)
+	const src = `load("ext\x2estar", local_name = "exported")`
+	require.NoError(t, os.WriteFile("Tiltfile", []byte(src), 0644))
+	require.NoError(t, os.WriteFile("ext.star", []byte("exported = True"), 0644))
+
+	doc, err := f.m.Read(f.ctx, uri.File("Tiltfile"))
+	require.NoError(t, err)
+	require.Len(t, doc.Loads(), 1)
+	assert.Equal(t, "ext.star", doc.Loads()[0].File)
+	require.Len(t, doc.Loads()[0].Symbols, 1)
+	assert.Equal(t, "exported", doc.Loads()[0].Symbols[0].Name)
+	assert.Empty(t, doc.Diagnostics())
+	require.Len(t, doc.Symbols(), 1)
+	assert.Equal(t, "local_name", doc.Symbols()[0].Name)
+	assert.Equal(t, uri.File("ext.star"), doc.Symbols()[0].Location.URI)
+}
+
 func TestReadWithUnsupportedURI(t *testing.T) {
 	f := newFixture(t)
 	require.NoError(t, os.WriteFile("doc", []byte(`load("ext://doc2", "foo")`), 0644))
